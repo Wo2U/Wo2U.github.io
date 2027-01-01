@@ -1,19 +1,22 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AvatarVault 同步面板 · 入口</title>
-<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;max-width:560px;padding:24px}a{color:#7dd3fc}code{word-break:break-all;font-size:12px}p.sub{opacity:.6;font-size:12px}</style>
+<title>AvatarVault 固定入口</title>
+<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;max-width:600px;padding:24px}a{color:#7dd3fc}code{word-break:break-all;font-size:12px}p.sub{opacity:.65;font-size:12px;line-height:1.7}</style>
 </head><body><main>
-<h2>正在进入 AvatarVault 同步面板…</h2>
-<p id="msg">正在启动固定入口…</p>
+<h2>正在进入 AvatarVault…</h2>
+<p id="msg">正在探测当前存活的 Altare 节点…</p>
 <p><a id="go" href="#" style="display:none">如果没有自动跳转，点这里</a></p>
-<p class="sub">固定地址：https://88vrc.dynv6.net —— 页面内容由本页的后台代理从当前存活节点取回，无需更换地址。</p>
+<div id="links"></div>
+<p class="sub">固定书签仍为 https://88vrc.dynv6.net ，本页会自动把你送到当前存活的 Altare 站点（保持真实站点域名，登录/管理后台会话才可用）。如果落到 pinggy 地址并出现免费隧道提示页，点一次继续即可。</p>
 </main>
 <script>
+/* 固定入口 = 纯跳转页（不再用 Service Worker 反代）。
+   原因：SW 跨域代理无法转发 Host-only 会话 Cookie，管理员登录后 /api/auth/me 无会话，
+   管理后台会 404/不显示「管理后台」按钮。改为直接跳到存活节点，保证第一方 Cookie 会话正常。 */
 const TOPIC_ALTARE = 'avxsync-altare-7f3c9d2e1b6a4c58';
-const TOPIC_MAIN   = 'avxsync-7f3c9d2e1b6a4c58';
 function rank(u){
-  if(u.includes('trycloudflare.com')) return 0;
+  if(u.includes('trycloudflare.com')) return 0;   // 无浏览器警告页
   if(u.includes('pinggy-free.link')) return 1;
   return 2;
 }
@@ -48,32 +51,37 @@ async function alive(u){
   }catch(e){ return false; }
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function jump(msg, go){
-  let lastMain=[];
-  for(let round=0; round<8; round++){
-    const cands=await urlsFrom(TOPIC_ALTARE);
-    for(const u of cands){ if(await alive(u)){ go.href=u; location.replace(u); return; } }
-    if(round===0) lastMain=await urlsFrom(TOPIC_MAIN);
-    if(round>=1){ for(const u of lastMain){ if(await alive(u)){ go.href=u; location.replace(u); return; } } }
-    msg.textContent='主节点正在切换隧道，自动重试中（'+round+'）…';
-    await sleep(3500);
+function renderLinks(cands){
+  const box=document.getElementById('links');
+  box.innerHTML='';
+  for(const u of cands){
+    const p=document.createElement('p'); p.style.margin='6px 0';
+    const a=document.createElement('a'); a.href=u.replace(/\/+$/,'')+'/wall/'; a.textContent=u.replace(/\/+$/,'')+'/wall/';
+    p.appendChild(a); box.appendChild(p);
   }
-  const first=(await urlsFrom(TOPIC_ALTARE))[0] || lastMain[0] || '';
-  if(first){ go.href=first; go.style.display='inline'; msg.textContent='暂时没探测到存活节点，可点下面链接直接尝试：'; }
-  else msg.textContent='暂时读不到地址，请稍后刷新本页。';
 }
 (async()=>{
   const msg=document.getElementById('msg'), go=document.getElementById('go');
-  if('serviceWorker' in navigator){
-    try{
-      await navigator.serviceWorker.register('/sw.js', {scope:'/'});
-      await navigator.serviceWorker.ready;
-      if(navigator.serviceWorker.controller){ location.reload(); return; }
-      navigator.serviceWorker.addEventListener('controllerchange', ()=>{ location.reload(); });
-      setTimeout(async ()=>{ if(!navigator.serviceWorker.controller) await jump(msg, go); }, 3000);
-      return;
-    }catch(e){}
+  // 清理历史 Service Worker（旧反代版会拦截请求；新 sw.js 也会自清理为跳转）
+  try{ if('serviceWorker' in navigator){ const rs=await navigator.serviceWorker.getRegistrations(); for(const r of rs){ try{ await r.unregister(); }catch(e){} } } }catch(e){}
+  let last=[];
+  for(let round=0; round<8; round++){
+    const cands=await urlsFrom(TOPIC_ALTARE);
+    if(cands.length) last=cands;
+    for(const u of cands){
+      if(await alive(u)){
+        const target=u.replace(/\/+$/,'')+'/wall/';
+        go.href=target; go.style.display='inline';
+        msg.textContent='已找到节点，正在跳转…';
+        location.replace(target);
+        return;
+      }
+    }
+    msg.textContent='节点正在切换或探测中（'+round+'）… 3 秒后自动重试';
+    await sleep(3000);
   }
-  await jump(msg, go);
+  msg.textContent='暂时没探测到存活节点，可点下面链接直接尝试：';
+  renderLinks(last);
+  if(last[0]){ go.href=last[0].replace(/\/+$/,'')+'/wall/'; go.style.display='inline'; }
 })();
 </script></body></html>
