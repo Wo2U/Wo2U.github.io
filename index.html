@@ -2,20 +2,56 @@
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AvatarVault 同步面板 · 入口</title>
-<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;max-width:520px;padding:24px}a{color:#7dd3fc}code{word-break:break-all}</style>
+<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;max-width:560px;padding:24px}a{color:#7dd3fc}code{word-break:break-all;font-size:12px}p.sub{opacity:.6;font-size:12px}</style>
 </head><body><main>
 <h2>正在跳转到 AvatarVault 同步面板…</h2>
 <p id="msg">读取最新地址中…</p>
 <p><a id="go" href="#">如果没有自动跳转，点这里</a></p>
-<p style="opacity:.6;font-size:12px">此页面永远指向最新的云端面板地址（隧道重启后会自动更新）。</p>
+<p id="alt" class="sub" style="display:none"></p>
+<p class="sub">此页面永远指向最新的可用站点地址（优先 Altare 主节点，失联时自动回落到云电脑备用入口）。</p>
 </main>
 <script>
-(async()=>{
+const TOPIC_ALTARE = 'avxsync-altare-7f3c9d2e1b6a4c58'; // Altare 沙箱 supervise 发布
+const TOPIC_MAIN   = 'avxsync-7f3c9d2e1b6a4c58';       // 云电脑端发布（备用）
+async function latestUrl(topic){
   try{
-    const r=await fetch('https://ntfy.sh/avxsync-7f3c9d2e1b6a4c58/raw?poll=1&since=all&_='+Date.now(),{cache:'no-store'});
-    const t=(await r.text()).trim().split(/\s+/).filter(Boolean).pop()||'';
-    if(/^https:\/\//.test(t)){document.getElementById('go').href=t;location.replace(t);return;}
-    throw new Error('empty');
-  }catch(e){document.getElementById('msg').textContent='读取最新地址失败：'+e.message;}
+    const r=await fetch('https://ntfy.sh/'+topic+'/json?poll=1&since=12h&_='+Date.now(),{cache:'no-store'});
+    const txt=await r.text();
+    let best=null;
+    for(const line of txt.split('\n')){
+      if(!line.trim()) continue;
+      try{
+        const j=JSON.parse(line);
+        if(j.event!=='message' || !j.message) continue;
+        const toks=String(j.message).split(/\s+/).filter(t=>/^https:\/\//.test(t));
+        if(!toks.length) continue;
+        const pref=toks.filter(t=>t.includes('pinggy-free.link'));
+        const u=pref.length?pref[pref.length-1]:toks[toks.length-1];
+        if(u && (!best || j.time>best.time)) best={u:u,time:j.time};
+      }catch(e){}
+    }
+    return best?best.u:'';
+  }catch(e){ return ''; }
+}
+async function alive(u){
+  if(!u) return false;
+  try{
+    const c=new AbortController(); const t=setTimeout(()=>c.abort(),6000);
+    const r=await fetch(u.replace(/\/+$/,'')+'/healthz?_='+Date.now(),{cache:'no-store',signal:c.signal});
+    clearTimeout(t);
+    if(!r.ok) return false;
+    const txt=await r.text();
+    return /ok/i.test(txt) && txt.length<200;
+  }catch(e){ return false; }
+}
+(async()=>{
+  const msg=document.getElementById('msg'), go=document.getElementById('go'), alt=document.getElementById('alt');
+  const a=await latestUrl(TOPIC_ALTARE);
+  const m=await latestUrl(TOPIC_MAIN);
+  if(a && await alive(a)){ go.href=a; location.replace(a); return; }
+  if(m && await alive(m)){ go.href=m; location.replace(m); return; }
+  if(m){ go.href=m; alt.style.display='block'; alt.innerHTML='<a href="'+m+'">点此打开备用入口</a>'; msg.textContent='主节点暂时没有响应，请点下面的链接重试。'; return; }
+  if(a){ go.href=a; msg.textContent='正在尝试连接主节点…'; location.replace(a); return; }
+  msg.textContent='暂时读不到可用地址（隧道可能正在重启，约 1 分钟后自动恢复）。';
 })();
 </script></body></html>
